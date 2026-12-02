@@ -1,5 +1,6 @@
 import { Analytics } from '@vercel/analytics/next'
 import { Nunito } from 'next/font/google'
+import { ConversionTracking } from '@/components/conversion-tracking'
 
 const nunito = Nunito({ subsets: ['latin'], variable: '--font-nunito', display: 'swap' })
 
@@ -13,6 +14,7 @@ export function RootShell({ lang, children }: { lang: 'en' | 'es'; children: Rea
         </noscript>
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
+        <ConversionTracking />
       </body>
     </html>
   )

@@ -14,10 +14,10 @@ export const business = {
   geo: { latitude: 29.60013, longitude: -95.35172 },
 }
 
-// Absolute production URL used for canonical, Open Graph and JSON-LD URLs.
-// www is the primary host; the bare domain should 308-redirect to it (Vercel → Settings → Domains).
+// Absolute production URL used for canonical, Open Graph, sitemap, robots and JSON-LD URLs.
+// The bare domain is the primary host; www should 308-redirect to it (Vercel → Settings → Domains).
 // NEXT_PUBLIC_SITE_URL can override it (e.g. for a staging domain).
-export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.freshwashcullen.com').replace(/\/$/, '')
+export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://freshwashcullen.com').replace(/\/$/, '')
 
 export const seo = {
   siteName: 'FreshWash Washateria',
