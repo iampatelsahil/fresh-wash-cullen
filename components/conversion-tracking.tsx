@@ -6,13 +6,17 @@ import { track } from '@vercel/analytics'
 
 // Measures the actions that turn visitors into customers: tapping the phone number and opening directions.
 //
-// - Google Analytics 4 loads only when NEXT_PUBLIC_GA_MEASUREMENT_ID is set (Vercel → Settings → Environment
-//   Variables, e.g. G-XXXXXXXXXX). Without it, nothing from Google is loaded.
+// - Google Analytics 4: property "Fresh Wash Washateria - Cullen" (558756424), web stream 16120648660, Measurement ID G-PNRYEYEVJM.
+//   The Measurement ID is public (it appears in every page's HTML), so it lives here; NEXT_PUBLIC_GA_MEASUREMENT_ID
+//   can override it. GA4 loads on the production site only, so Vercel previews don't add test traffic.
 // - Events: `phone_click` and `directions_click`, each with `link_location` (header, hero, footer...) and
 //   `page_path`. Mark both as key events in GA4, then import them into Google Ads as conversions.
 // - The same events are also sent to Vercel Web Analytics (custom events need a Vercel Pro plan to be recorded).
 
-const gaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+const isProduction = process.env.NEXT_PUBLIC_VERCEL_ENV
+  ? process.env.NEXT_PUBLIC_VERCEL_ENV === 'production'
+  : process.env.NODE_ENV === 'production'
+const gaId = isProduction ? process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-PNRYEYEVJM' : undefined
 
 type Gtag = (...args: unknown[]) => void
 declare global {
