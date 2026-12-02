@@ -66,7 +66,7 @@ export const washers = [
 
 export const dryers = [
   { size: '30 lb', count: 14, price: '$1.25', topoff: '$0.35', minutes: 7 },
-  { size: '45 lb', count: 32, price: '$1.25', topoff: '$0.50', minutes: 7 },
+  { size: '45 lb', count: 32, price: '$1.50', topoff: '$0.50', minutes: 7 },
   { size: '75 lb', count: 4, price: '$2.50', topoff: '$0.75', minutes: 5 },
 ]
 
