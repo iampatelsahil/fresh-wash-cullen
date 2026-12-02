@@ -11,7 +11,7 @@ import { Visit } from '@/components/visit'
 import { SiteFooter } from '@/components/site-footer'
 import { MobileActionBar } from '@/components/mobile-action-bar'
 import { SkipLink } from '@/components/skip-link'
-import { businessSchema, faqSchema, JsonLd, websiteSchema } from '@/components/local-business-schema'
+import { businessSchema, faqSchema, JsonLd, selfServiceSchema, websiteSchema } from '@/components/local-business-schema'
 import { seo, siteUrl } from '@/lib/business'
 import { homeFaqs } from '@/lib/faqs'
 import { pageMetadata } from '@/lib/metadata'
@@ -27,7 +27,7 @@ export const metadata = pageMetadata({
 export default function Home() {
   return (
     <>
-      <JsonLd graph={[businessSchema, websiteSchema, faqSchema(homeFaqs, `${siteUrl}/`)]} />
+      <JsonLd graph={[businessSchema, selfServiceSchema, websiteSchema, faqSchema(homeFaqs, `${siteUrl}/`)]} />
       <SkipLink />
       <SiteHeader />
       <main id="main" tabIndex={-1} className="outline-none">

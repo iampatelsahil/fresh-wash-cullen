@@ -1,4 +1,4 @@
-import { business, hours, photos, seo, siteUrl, washers, washFoldMain } from '@/lib/business'
+import { business, dryers, hours, photos, seo, siteUrl, washers, washFoldMain } from '@/lib/business'
 
 // Everything here comes from data already shown on the site (lib/business.ts). No ratings, reviews or
 // attributes that the business has not confirmed.
@@ -52,6 +52,7 @@ export const businessSchema = {
   hasMap: business.mapsUrl,
   areaServed: [
     { '@type': 'City', name: 'Houston, TX' },
+    { '@type': 'Place', name: 'Cullen area, Houston, TX' },
     { '@type': 'City', name: 'Pearland, TX' },
   ],
   currenciesAccepted: 'USD',
@@ -62,7 +63,7 @@ export const businessSchema = {
     itemListElement: [
       {
         '@type': 'Offer',
-        itemOffered: { '@type': 'Service', name: 'Self-service laundry (washers 20–80 lb, dryers 30–75 lb)' },
+        itemOffered: { '@id': `${siteUrl}/#self-service` },
         priceSpecification: {
           '@type': 'PriceSpecification',
           minPrice: usd(washers[0].price),
@@ -81,6 +82,43 @@ export const businessSchema = {
           description: `${washFoldMain[0].note}; mini load (${washFoldMain[1].note}) ${washFoldMain[1].price}. Plus service charge and tax.`,
         },
       },
+    ],
+  },
+}
+
+// Self-service machines, one Offer per machine size, with the prices posted on the site.
+export const selfServiceSchema = {
+  '@type': 'Service',
+  '@id': `${siteUrl}/#self-service`,
+  name: 'Self-service laundry',
+  serviceType: 'Self-service laundromat (coin laundry)',
+  url: `${siteUrl}/#self-service`,
+  provider: { '@id': businessId },
+  areaServed: businessSchema.areaServed,
+  hasOfferCatalog: {
+    '@type': 'OfferCatalog',
+    name: 'Washer and dryer prices',
+    itemListElement: [
+      ...washers.map((w) => ({
+        '@type': 'Offer',
+        name: `${w.size} washer`,
+        priceSpecification: {
+          '@type': 'PriceSpecification',
+          minPrice: usd(w.price),
+          priceCurrency: 'USD',
+          description: 'Starting price per wash; varies by settings',
+        },
+      })),
+      ...dryers.map((d) => ({
+        '@type': 'Offer',
+        name: `${d.size} dryer`,
+        priceSpecification: {
+          '@type': 'PriceSpecification',
+          price: usd(d.price),
+          priceCurrency: 'USD',
+          description: `Top-off ${d.topoff} for ${d.minutes} min`,
+        },
+      })),
     ],
   },
 }
