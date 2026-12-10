@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Clock, Languages, Menu, Navigation, Phone, X } from 'lucide-react'
+import { Briefcase, Clock, Languages, Menu, Navigation, Phone, X } from 'lucide-react'
 import { business } from '@/lib/business'
 import { type Locale, ui } from '@/lib/i18n'
 import { BrandMark, Wordmark } from '@/components/brand-mark'
@@ -139,6 +139,16 @@ export function SiteHeader({ locale = 'en' }: { locale?: Locale }) {
                   </a>
                 </li>
               ))}
+              <li>
+                <a
+                  href="/apply"
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-12 items-center gap-2 rounded-xl px-3 text-base font-bold text-primary hover:bg-secondary"
+                >
+                  <Briefcase className="size-5" aria-hidden="true" />
+                  {t.applyJob}
+                </a>
+              </li>
               <li>
                 <a
                   href={t.switchHref}
