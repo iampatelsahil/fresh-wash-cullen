@@ -5,7 +5,7 @@
  *   - saves the applicant photo in the private Drive folder "FreshWash Job Application Photos",
  *   - sends the owner ONE summary email a day (about 7 PM), only on days with new applications
  *     (names, phone, availability and links; no birth date or background answers),
- *   - once a month, deletes applications and photos older than 3 years.
+ *   - keeps every application until the owner deletes it (no automatic deletion).
  * Only the website's server knows the secret key, so nobody else can post to it.
  *
  * Setup: paste this file at script.google.com, run setup() once, then Deploy > New deployment > Web app
@@ -13,7 +13,6 @@
  */
 
 const NOTIFY_EMAIL = 'cullenswift101@gmail.com';
-const KEEP_YEARS = 3;
 const FIRST_COLUMNS = ['Submitted', 'Reference', 'Name', 'Status', 'Photo'];
 const STATUS_OPTIONS = ['New', 'Contacted', 'Interviewed', 'Hired', 'Not a fit'];
 const SUMMARY_HOUR = 19; // 7 PM in the script's time zone (File > Project settings)
@@ -35,7 +34,6 @@ function setup() {
   if (!props.getProperty('APPLY_SECRET')) props.setProperty('APPLY_SECRET', Utilities.getUuid() + Utilities.getUuid().slice(0, 8));
   if (!props.getProperty('LAST_SUMMARY')) props.setProperty('LAST_SUMMARY', String(Date.now()));
   const handlers = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
-  if (handlers.indexOf('deleteOldApplications') === -1) ScriptApp.newTrigger('deleteOldApplications').timeBased().onMonthDay(1).atHour(3).create();
   if (handlers.indexOf('sendDailySummary') === -1) ScriptApp.newTrigger('sendDailySummary').timeBased().everyDays(1).atHour(SUMMARY_HOUR).create();
   MailApp.getRemainingDailyQuota(); // asks for email permission during setup, not on the first application
   Logger.log('Sheet: ' + SpreadsheetApp.openById(sheetId).getUrl());
@@ -124,23 +122,6 @@ function ensureColumns(sheet, formColumns) {
     return header.concat(missing);
   }
   return header;
-}
-
-// Runs monthly: removes applications (and their photos) submitted more than KEEP_YEARS ago.
-function deleteOldApplications() {
-  const props = PropertiesService.getScriptProperties();
-  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
-  const cutoff = new Date();
-  cutoff.setFullYear(cutoff.getFullYear() - KEEP_YEARS);
-  const values = sheet.getDataRange().getValues();
-  const photoCol = values[0].indexOf('Photo');
-  for (let r = values.length - 1; r >= 1; r--) {
-    if (values[r][0] instanceof Date && values[r][0] < cutoff) {
-      const id = String(values[r][photoCol]).match(/[-\w]{25,}/);
-      if (id) try { DriveApp.getFileById(id[0]).setTrashed(true); } catch (err) {}
-      sheet.deleteRow(r + 1);
-    }
-  }
 }
 
 function esc(s) {
