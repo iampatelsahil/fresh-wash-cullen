@@ -62,13 +62,6 @@ export async function POST(req: Request) {
         ref,
         name,
         row: toRow(values),
-        summary: {
-          Phone: values.phone,
-          Email: values.email || '—',
-          'Date available': values.dateAvailable,
-          'Hours per week': values.hoursPerWeek,
-          'Reliable vehicle': values.vehicle,
-        },
         photo: { mime, base64: photo.toString('base64') },
       }),
       redirect: 'follow',
