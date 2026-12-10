@@ -77,7 +77,8 @@ export function ApplicationForm() {
     setStatus('sending')
     setMessage('')
     try {
-      const res = await fetch('/api/apply', {
+      const endpoint = location.hostname === 'www.freshwashcullen.com' ? 'https://freshwashcullen.com/api/apply' : '/api/apply'
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ values, jobCount, photo, startedAt: startedAt.current, website: values.website ?? '' }),
@@ -94,7 +95,12 @@ export function ApplicationForm() {
       setReference(out.ref)
       setStatus('done')
     } catch (err) {
-      setMessage(err instanceof Error && err.message !== 'Failed to fetch' ? err.message : 'No connection. Please check your internet and try again. Your answers are still here.')
+      // A TypeError means the request never got an answer (Safari says "Load failed", Chrome "Failed to fetch").
+      setMessage(
+        err instanceof Error && !(err instanceof TypeError)
+          ? err.message
+          : "We couldn't reach our server. Check your internet connection and tap Submit again. Your answers are still here.",
+      )
       setStatus('error')
     }
   }

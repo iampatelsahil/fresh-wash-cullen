@@ -70,6 +70,7 @@ export const steps: Step[] = [
       },
       { name: 'phone', label: 'Phone number', type: 'tel', required: true, autoComplete: 'tel' },
       { name: 'email', label: 'Email (optional)', type: 'email', autoComplete: 'email' },
+      { name: 'spanish', column: 'Speaks Spanish', label: 'Can you speak Spanish?', type: 'yesno', required: true },
       { name: 'street', label: 'Street address', type: 'text', required: true, autoComplete: 'street-address' },
       { name: 'city', label: 'City', type: 'text', required: true, autoComplete: 'address-level2', half: true },
       { name: 'state', label: 'State', type: 'text', required: true, autoComplete: 'address-level1', half: true, maxLength: 20 },
