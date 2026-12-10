@@ -46,6 +46,11 @@ export function SiteFooter({ locale = 'en' }: { locale?: Locale }) {
                 </a>
               </li>
             ))}
+            <li>
+              <a href="/apply" className="inline-flex min-h-10 items-center hover:text-background">
+                {t.careers}
+              </a>
+            </li>
           </ul>
         </nav>
 
