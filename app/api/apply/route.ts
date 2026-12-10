@@ -9,7 +9,20 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MIN_FILL_MS = 20_000 // a person needs far longer than this; bots post instantly
-const json = (status: number, body: object) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+// A form opened on www.freshwashcullen.com posts to www, which redirects to freshwashcullen.com; the browser then
+// treats it as cross-site and asks permission first (OPTIONS). This is a public form with no cookies or credentials,
+// so any origin may post; the Apps Script secret stays on the server.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+}
+const json = (status: number, body: object) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store', ...CORS } })
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS })
+}
 
 function photoType(bytes: Buffer): 'image/jpeg' | 'image/png' | null {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
