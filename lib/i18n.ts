@@ -42,6 +42,7 @@ export const ui = {
     serving: 'Serving the Cullen & Pearland Areas',
     quickLinks: 'Quick Links',
     careers: 'Careers',
+    applyJob: 'Apply for a Job',
     services: 'Services',
     serviceLinks: [
       { href: '/#self-service', label: 'Self-Service Washers & Dryers' },
@@ -81,6 +82,7 @@ export const ui = {
     serving: 'Al servicio de las áreas de Cullen y Pearland',
     quickLinks: 'Enlaces',
     careers: 'Empleo (solicitud en inglés)',
+    applyJob: 'Solicitar empleo (en inglés)',
     services: 'Servicios',
     serviceLinks: [
       { href: '/es#autoservicio', label: 'Lavadoras y secadoras de autoservicio' },
