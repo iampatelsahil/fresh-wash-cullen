@@ -3,6 +3,8 @@
  * Runs in the owner's Google account (cullenswift101@gmail.com). It:
  *   - saves each application as one row in the private Google Sheet "FreshWash Job Applications",
  *   - saves the applicant photo in the private Drive folder "FreshWash Job Application Photos",
+ *   - makes a filled-in application PDF (answers + photo) in the private Drive folder
+ *     "FreshWash Job Application PDFs" and links it in the row's "Application PDF" column,
  *   - sends the owner ONE summary email a day (about 7 PM), only on days with new applications
  *     (names, phone, availability and links; no birth date or background answers),
  *   - keeps every application until the owner deletes it (no automatic deletion).
@@ -13,7 +15,8 @@
  */
 
 const NOTIFY_EMAIL = 'cullenswift101@gmail.com';
-const FIRST_COLUMNS = ['Submitted', 'Reference', 'Name', 'Status', 'Photo'];
+const FIRST_COLUMNS = ['Submitted', 'Reference', 'Name', 'Status', 'Photo', 'Application PDF'];
+const LINK_COLUMNS = ['Photo', 'Application PDF'];
 const STATUS_OPTIONS = ['New', 'Contacted', 'Interviewed', 'Hired', 'Not a fit'];
 const SUMMARY_HOUR = 19; // 7 PM in the script's time zone (File > Project settings)
 const OFFICE_COLUMNS = ['Interviewer 1', 'Interviewer 1 guide results', 'Interviewer 1 date', 'Interviewer 2', 'Interviewer 2 guide results', 'Interviewer 2 date', 'Notes'];
@@ -31,6 +34,7 @@ function setup() {
     props.setProperty('SHEET_ID', sheetId);
   }
   if (!props.getProperty('FOLDER_ID')) props.setProperty('FOLDER_ID', DriveApp.createFolder('FreshWash Job Application Photos').getId());
+  pdfFolder();
   if (!props.getProperty('APPLY_SECRET')) props.setProperty('APPLY_SECRET', Utilities.getUuid() + Utilities.getUuid().slice(0, 8));
   if (!props.getProperty('LAST_SUMMARY')) props.setProperty('LAST_SUMMARY', String(Date.now()));
   const handlers = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
@@ -64,11 +68,18 @@ function doPost(e) {
 
     const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
     const header = ensureColumns(sheet, data.row.map((pair) => pair[0]));
-    const record = { Submitted: new Date(), Reference: data.ref, Name: data.name, Status: 'New', Photo: file.getUrl() };
+    const submitted = new Date();
+    const record = { Submitted: submitted, Reference: data.ref, Name: data.name, Status: 'New', Photo: file.getUrl() };
     data.row.forEach((pair) => (record[pair[0]] = pair[1]));
+    // A PDF problem must never lose the application: the row is saved either way.
+    try {
+      record['Application PDF'] = makeApplicationPdf(data.ref, data.name, submitted, data.row, data.photo.mime, data.photo.base64).getUrl();
+    } catch (err) {
+      record['Application PDF'] = 'PDF not made: ' + err.message;
+    }
     // Text is stored as plain text (leading apostrophe), so phone numbers stay intact and no answer can run as a formula.
     const cell = (val) => (typeof val === 'string' && val !== '' ? "'" + val : val);
-    sheet.appendRow(header.map((col) => (col === 'Photo' ? record.Photo : col in record ? cell(record[col]) : '')));
+    sheet.appendRow(header.map((col) => (LINK_COLUMNS.indexOf(col) !== -1 ? record[col] || '' : col in record ? cell(record[col]) : '')));
     return json({ ok: true, ref: data.ref });
   } finally {
     lock.releaseLock();
@@ -101,8 +112,9 @@ function sendDailySummary() {
       esc(get(r, 'Total hours available per week')),
       esc(get(r, 'Do you have a reliable vehicle for transportation to and from work?')),
       '<a href="' + esc(get(r, 'Photo')) + '">Photo</a>',
+      /^https:/.test(get(r, 'Application PDF')) ? '<a href="' + esc(get(r, 'Application PDF')) + '">Application PDF</a>' : '',
     ]) + '</tr>').join('');
-  const head = '<tr>' + ['Name', 'Phone', 'Available from', 'Hours/week', 'Vehicle', ''].map((x) => '<th align="left" style="padding:6px 10px">' + x + '</th>').join('') + '</tr>';
+  const head = '<tr>' + ['Name', 'Phone', 'Available from', 'Hours/week', 'Vehicle', '', ''].map((x) => '<th align="left" style="padding:6px 10px">' + x + '</th>').join('') + '</tr>';
   MailApp.sendEmail({
     to: NOTIFY_EMAIL,
     subject: 'FreshWash: ' + fresh.length + ' new job application' + (fresh.length > 1 ? 's' : '') + ' today',
@@ -122,6 +134,139 @@ function ensureColumns(sheet, formColumns) {
     return header.concat(missing);
   }
   return header;
+}
+
+// ---------- Filled-in application PDF ----------
+
+const PDF_SECTIONS = [
+  ['Personal', 'Position'],
+  ['Availability', 'What led you to contact us for employment?'],
+  ['Education', 'High school name and location'],
+  ['Work history', 'Have you ever worked before?'],
+  ['Miscellaneous', 'Have you previously worked for us?'],
+  ['Applicant signature', 'I have read and agree to the statements above.'],
+];
+const PDF_NOTICES = [
+  'FreshWash Washateria promotes a drug-free work environment.',
+  'We hire only people who are authorized to work in the United States.',
+  'The law prohibits discrimination because of race, color, religion, sex, age, national origin, or a disability which may be reasonably accommodated.',
+  'I certify that to the best of my knowledge and belief, the statements made by me in this application are correct and complete without omission of any kind. I understand that any false information I give when applying for employment, whether in this application or otherwise, will cause termination of my employment, regardless of when discovered. You are hereby authorized to investigate all statements made in this application, except for any information about disability and medical conditions or treatment, which is prohibited by the Americans with Disabilities Act.',
+  'I further agree that I do not have an employment contract and that my employment can be terminated or modified with or without notice or cause at any time by the company or me.',
+];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function pdfFolder() {
+  const props = PropertiesService.getScriptProperties();
+  let id = props.getProperty('PDF_FOLDER_ID');
+  if (!id) {
+    id = DriveApp.createFolder('FreshWash Job Application PDFs').getId();
+    props.setProperty('PDF_FOLDER_ID', id);
+  }
+  return DriveApp.getFolderById(id);
+}
+
+// pairs: [[question, answer], ...] in form order. Saves a private PDF in the PDFs folder and returns the file.
+function makeApplicationPdf(ref, name, submitted, pairs, photoMime, photoBase64) {
+  const html = applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64);
+  const pdf = Utilities.newBlob(html, 'text/html', 'application.html').getAs('application/pdf').setName(ref + ' - ' + name + ' - Application.pdf');
+  return pdfFolder().createFile(pdf);
+}
+
+function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64) {
+  const tz = Session.getScriptTimeZone();
+  const when = submitted instanceof Date ? Utilities.formatDate(submitted, tz, 'MMMM d, yyyy, h:mm a') : String(submitted || '');
+  const val = (v) => (v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v == null ? '' : v).replace(/^'/, ''));
+  const blue = '#0070b5';
+  const td = 'style="border:1px solid #c9d6e3;padding:4px 6px;font-size:9.5pt;vertical-align:top"';
+  const qa = (q, a) => '<tr><td ' + td + ' width="48%"><font color="#444444">' + esc(q) + '</font></td><td ' + td + '><b>' + esc(val(a)).replace(/\n/g, '<br>') + '</b></td></tr>';
+  const table = (inner) => '<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:6px">' + inner + '</table>';
+  const heading = (t) => '<p style="margin:12px 0 4px 0;font-size:11pt;color:' + blue + '"><b>' + esc(t.toUpperCase()) + '</b></p>';
+
+  // Split the answers into the paper form's sections.
+  const sections = [];
+  pairs.forEach((pair) => {
+    const start = PDF_SECTIONS.filter((s) => s[1] === pair[0])[0];
+    if (start || !sections.length) sections.push({ title: start ? start[0] : 'Application', pairs: [] });
+    sections[sections.length - 1].pairs.push(pair);
+  });
+
+  let body = '';
+  sections.forEach((sec) => {
+    body += heading(sec.title);
+    if (sec.title === 'Applicant signature') body += PDF_NOTICES.map((n) => '<p style="font-size:8.5pt;margin:0 0 4px 0">' + esc(n) + '</p>').join('');
+    let rows = '';
+    const jobs = {};
+    const dayCells = [];
+    sec.pairs.forEach((pair) => {
+      const job = /^Job (\d+): (.*)$/.exec(pair[0]);
+      const day = /^Available (\w+)$/.exec(pair[0]);
+      if (job) (jobs[job[1]] = jobs[job[1]] || []).push([job[2], pair[1]]);
+      else if (day && DAYS.indexOf(day[1]) !== -1) dayCells.push([day[1], pair[1]]);
+      else rows += qa(pair[0], pair[1]);
+    });
+    if (dayCells.length) {
+      rows += '<tr><td ' + td + ' colspan="2"><font color="#444444">Hours available</font><br>' + table(
+        '<tr>' + dayCells.map((d) => '<td ' + td + ' align="center"><b>' + esc(d[0].slice(0, 3)) + '</b></td>').join('') + '</tr>' +
+        '<tr>' + dayCells.map((d) => '<td ' + td + ' align="center">' + esc(val(d[1])) + '</td>').join('') + '</tr>') + '</td></tr>';
+    }
+    // "Have you ever worked before?" stays on top; each filled job gets its own box.
+    const first = rows;
+    rows = '';
+    let jobHtml = '';
+    Object.keys(jobs).sort().forEach((n) => {
+      if (!jobs[n].some((p) => val(p[1]) !== '')) return;
+      jobHtml += '<p style="margin:6px 0 2px 0;font-size:10pt"><b>Job ' + n + '</b></p>' + table(jobs[n].map((p) => qa(p[0], p[1])).join(''));
+    });
+    if (sec.title === 'Work history') {
+      const lines = first.split('</tr>').filter(String).map((r) => r + '</tr>');
+      body += table(lines.slice(0, 1).join('')) + jobHtml + (lines.length > 1 ? table(lines.slice(1).join('')) : '');
+    } else {
+      body += table(first) + jobHtml;
+    }
+  });
+
+  const photo = photoBase64 ? '<img src="data:' + (photoMime || 'image/jpeg') + ';base64,' + photoBase64 + '" width="130" style="border:1px solid #c9d6e3">' : '';
+  const top = '<table width="100%" cellspacing="0" cellpadding="0"><tr>' +
+    '<td style="vertical-align:top">' +
+    '<p style="margin:0;font-size:18pt;color:' + blue + '"><b>Employment Application</b></p>' +
+    '<p style="margin:2px 0 10px 0;font-size:11pt">FreshWash Washateria &middot; 14450 Old Chocolate Bayou Rd Suite A, Houston, TX 77048</p>' +
+    '<p style="margin:0;font-size:13pt"><b>' + esc(name) + '</b></p>' +
+    '<p style="margin:2px 0 0 0;font-size:9.5pt">Reference: <b>' + esc(ref) + '</b><br>Submitted online: ' + esc(when) + '<br>freshwashcullen.com/apply</p>' +
+    '</td><td width="140" align="right" style="vertical-align:top">' + photo + '</td></tr></table>';
+  const office = heading('Company use only') + table(
+    ['Interviewer 1', 'Interviewer 2'].map((w) => '<tr><td ' + td + ' width="34%">' + w + ':</td><td ' + td + ' width="40%">Interviewer guide results:</td><td ' + td + '>Date:</td></tr>').join(''));
+
+  return '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#111111">' +
+    top + body + office + '<p style="font-size:8pt;color:#666666">Confidential applicant information. Store securely; share only with people involved in hiring.</p></body></html>';
+}
+
+// Run once from the editor to make PDFs for applications saved before this feature (rows with an empty "Application PDF").
+function makeMissingPdfs() {
+  const props = PropertiesService.getScriptProperties();
+  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
+  const header = ensureColumns(sheet, []);
+  const values = sheet.getDataRange().getValues();
+  const col = (n) => header.indexOf(n);
+  const skip = FIRST_COLUMNS.concat(OFFICE_COLUMNS);
+  let made = 0;
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    if (!r[col('Reference')] || /^https:/.test(String(r[col('Application PDF')]))) continue;
+    const pairs = header.map((h, j) => [h, r[j]]).filter((p) => p[0] && skip.indexOf(p[0]) === -1);
+    let mime = '', b64 = '';
+    const m = /\/d\/([\w-]+)/.exec(String(r[col('Photo')]));
+    if (m) {
+      try {
+        const b = DriveApp.getFileById(m[1]).getBlob();
+        mime = b.getContentType();
+        b64 = Utilities.base64Encode(b.getBytes());
+      } catch (err) {}
+    }
+    const file = makeApplicationPdf(String(r[col('Reference')]), String(r[col('Name')]), r[col('Submitted')], pairs, mime, b64);
+    sheet.getRange(i + 1, col('Application PDF') + 1).setValue(file.getUrl());
+    made++;
+  }
+  Logger.log('PDFs made: ' + made);
 }
 
 function esc(s) {
