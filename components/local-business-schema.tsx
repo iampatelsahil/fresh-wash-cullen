@@ -1,4 +1,4 @@
-import { business, dryers, hours, photos, seo, siteUrl, washers, washFoldMain } from '@/lib/business'
+import { business, dryers, hours, job, photos, seo, siteUrl, washers, washFoldMain } from '@/lib/business'
 
 // Everything here comes from data already shown on the site (lib/business.ts). No ratings, reviews or
 // attributes that the business has not confirmed.
@@ -187,4 +187,39 @@ export function JsonLd({ graph }: { graph: object[] }) {
       dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
     />
   )
+}
+
+// Google job search listing for /apply. Everything here is also shown on the page (Google requires that).
+export function jobPostingSchema() {
+  return {
+    '@type': 'JobPosting',
+    '@id': `${siteUrl}/apply#job`,
+    title: job.title,
+    description:
+      `<p>We're looking for dependable and friendly ${job.title}s to join our team at ${business.name}, a laundromat at ${business.street}, ${business.cityStateZip}, serving the Cullen and Pearland areas.</p>` +
+      `<p>Pay: ${job.pay}.</p>` +
+      '<p>Shifts: mornings (7 AM – 3 PM) and evenings (3 PM – 11 PM). Tell us the days and shifts you can work in the application.</p>' +
+      '<p>Apply online from your phone in about 10 minutes. Have your work history and a photo of yourself ready.</p>',
+    datePosted: job.datePosted,
+    validThrough: job.validThrough,
+    directApply: true,
+    url: `${siteUrl}/apply`,
+    hiringOrganization: { '@type': 'Organization', name: business.name, sameAs: siteUrl, logo: `${siteUrl}/icon-512.png` },
+    jobLocation: {
+      '@type': 'Place',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: business.street,
+        addressLocality: 'Houston',
+        addressRegion: 'TX',
+        postalCode: '77048',
+        addressCountry: 'US',
+      },
+    },
+    baseSalary: {
+      '@type': 'MonetaryAmount',
+      currency: 'USD',
+      value: { '@type': 'QuantitativeValue', value: job.payPerHour, unitText: 'HOUR' },
+    },
+  }
 }

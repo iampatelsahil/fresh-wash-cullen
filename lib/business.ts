@@ -14,6 +14,16 @@ export const business = {
   geo: { latitude: 29.60013, longitude: -95.35172 },
 }
 
+// The open job. Pay shown on /apply and the home-page hiring box must match the Google job listing (JobPosting).
+// Google drops the listing after validThrough: move the date forward while still hiring, or set it to a past date when the job is filled.
+export const job = {
+  title: 'Washateria Attendant',
+  payPerHour: 14,
+  pay: '$14 per hour',
+  datePosted: '2026-12-14',
+  validThrough: '2027-03-14T23:59:59-06:00',
+}
+
 // Absolute production URL used for canonical, Open Graph, sitemap, robots and JSON-LD URLs.
 // The bare domain is the primary host; www should 308-redirect to it (Vercel → Settings → Domains).
 // NEXT_PUBLIC_SITE_URL can override it (e.g. for a staging domain).

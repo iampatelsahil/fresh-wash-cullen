@@ -1,4 +1,5 @@
 import { BriefcaseBusiness } from 'lucide-react'
+import { job } from '@/lib/business'
 
 export function HiringBanner() {
   return (
@@ -16,6 +17,7 @@ export function HiringBanner() {
               We&apos;re looking for dependable and friendly Washateria Attendants to join our team. Interested in working with us? Complete our
               online employment application.
             </p>
+            <p className="mt-2 text-lg font-extrabold">Pay: {job.pay}</p>
           </div>
         </div>
         <a
