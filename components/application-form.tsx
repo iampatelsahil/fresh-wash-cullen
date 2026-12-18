@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ImagePlus, Loader2 } from 'lucide-react'
-import { days, type Field, jobFields, MAX_JOBS, shiftOptions, steps, todayIso, validateStep, type Values } from '@/lib/application'
+import { days, type Field, type FormKind, forms, jobFields, MAX_JOBS, todayIso, validateStep, type Values } from '@/lib/application'
 import { cn } from '@/lib/utils'
 
 const ORIGINAL_MAX = 15 * 1024 * 1024
@@ -21,7 +21,9 @@ async function shrinkPhoto(file: File): Promise<string> {
 const inputClass =
   'mt-1.5 block w-full rounded-xl border border-border bg-background px-3.5 py-3 text-base text-foreground shadow-xs outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/25 aria-invalid:border-destructive'
 
-export function ApplicationForm() {
+export function ApplicationForm({ form: kind = 'washateria' }: { form?: FormKind } = {}) {
+  const form = forms[kind]
+  const { steps, shiftOptions } = form
   const [stepIndex, setStepIndex] = useState(0)
   const [values, setValues] = useState<Values>({ state: 'TX' })
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -62,7 +64,7 @@ export function ApplicationForm() {
   }
 
   function checkStep() {
-    const e = validateStep(step, values, jobCount)
+    const e = validateStep(step, values, jobCount, form)
     if (step.id === 'about' && !photo) e.photo = 'Please upload a photo of yourself.'
     setErrors(e)
     if (Object.keys(e).length) {
@@ -81,7 +83,7 @@ export function ApplicationForm() {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values, jobCount, photo, startedAt: startedAt.current, website: values.website ?? '' }),
+        body: JSON.stringify({ form: kind, values, jobCount, photo, startedAt: startedAt.current, website: values.website ?? '' }),
       })
       const out = await res.json().catch(() => ({}))
       if (!res.ok || !out.ok) {
@@ -110,13 +112,15 @@ export function ApplicationForm() {
       <div ref={top} className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm sm:p-10" role="status">
         <CheckCircle2 className="mx-auto size-14 text-primary" aria-hidden />
         <h2 className="mt-4 text-2xl font-extrabold">Application received!</h2>
-        <p className="mt-2 text-muted-foreground">Thank you for applying to FreshWash Washateria. We&apos;ll contact you if your experience and availability fit our needs.</p>
+        <p className="mt-2 text-muted-foreground">{form.thanks}</p>
         <p className="mt-4 text-sm">
           Your reference number: <strong className="tabular-nums">{reference}</strong>
         </p>
-        <a href="/" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-6 font-bold text-primary-foreground hover:opacity-90">
-          Back to FreshWash home
-        </a>
+        {form.homeLink && (
+          <a href="/" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-6 font-bold text-primary-foreground hover:opacity-90">
+            Back to FreshWash home
+          </a>
+        )}
       </div>
     )
 

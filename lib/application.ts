@@ -249,13 +249,13 @@ export function todayIso() {
 }
 
 // Errors for one step (client) or every step (server). `photo` is checked separately where the file lives.
-export function validateStep(step: Step, v: Values, jobCount: number, today = todayIso()): Record<string, string> {
+export function validateStep(step: Step, v: Values, jobCount: number, form: FormDef = forms.washateria, today = todayIso()): Record<string, string> {
   const errors: Record<string, string> = {}
   for (const f of step.fields) {
     if (!visible(f, v) || f.type === 'photo') continue
     if (f.type === 'availability') {
       if (!days.some(([d]) => v[`avail_${d}`] && v[`avail_${d}`] !== 'Not available')) errors.availability = 'Choose at least one day'
-      for (const [d] of days) if (v[`avail_${d}`] && !shiftOptions.includes(v[`avail_${d}`])) errors.availability = 'Choose an option'
+      for (const [d] of days) if (v[`avail_${d}`] && !form.shiftOptions.includes(v[`avail_${d}`])) errors.availability = 'Choose an option'
       continue
     }
     if (f.type === 'jobs') {
@@ -272,17 +272,17 @@ export function validateStep(step: Step, v: Values, jobCount: number, today = to
   return errors
 }
 
-export function validateAll(v: Values, jobCount: number) {
-  return steps.reduce<Record<string, string>>((acc, s) => ({ ...acc, ...validateStep(s, v, jobCount) }), {})
+export function validateAll(v: Values, jobCount: number, form: FormDef = forms.washateria) {
+  return form.steps.reduce<Record<string, string>>((acc, s) => ({ ...acc, ...validateStep(s, v, jobCount, form) }), {})
 }
 
 // Ordered [column, value] pairs for the Google Sheet. Every column is always present so the sheet stays aligned.
-export function toRow(v: Values): [string, string][] {
+export function toRow(v: Values, form: FormDef = forms.washateria): [string, string][] {
   const row: [string, string][] = [
-    ['Position', POSITION],
+    ['Position', form.position],
     ['Application date', todayIso()],
   ]
-  for (const step of steps)
+  for (const step of form.steps)
     for (const f of step.fields) {
       if (f.type === 'photo') continue
       if (f.type === 'availability') {
@@ -297,4 +297,74 @@ export function toRow(v: Values): [string, string][] {
       row.push([f.column ?? f.label.replace(' (optional)', ''), visible(f, v) ? (v[f.name] ?? '').trim() : ''])
     }
   return row
+}
+
+// ---------- Gas station (invite-only) application ----------
+// Same questions as the washateria form, except: no work-authorization question, gas station shifts,
+// and two extra questions at the top of the work history. No store name or address is shown.
+
+export const GAS_POSITION = 'Cashier (Night Shift)'
+export const gasShiftOptions = ['Not available', 'Night shift', 'Any shift']
+
+const gasSteps: Step[] = steps.map((step) => {
+  if (step.id === 'eligibility')
+    return { ...step, title: 'Transportation & emergency contact', fields: step.fields.filter((f) => f.name !== 'workEligible') }
+  if (step.id === 'availability') return { ...step, intro: `Position: ${GAS_POSITION}` }
+  if (step.id === 'work')
+    return {
+      ...step,
+      fields: [
+        { name: 'swiftMrExpress', label: 'Have you worked for Swift or Mr. Express?', type: 'yesno', required: true },
+        {
+          name: 'gasExperience',
+          column: 'Gas station experience (years)',
+          label: 'Gas station experience (years)',
+          type: 'number',
+          required: true,
+          hint: 'Enter 0 if you have none.',
+        },
+        ...step.fields,
+      ],
+    }
+  if (step.id === 'sign')
+    return { ...step, notices: step.notices?.map((n) => (n.startsWith('FreshWash Washateria promotes') ? 'We promote a drug-free work environment.' : n)) }
+  return step
+})
+
+export type FormKind = 'washateria' | 'gas'
+export type FormDef = {
+  kind: FormKind
+  position: string
+  steps: Step[]
+  shiftOptions: string[]
+  sheet: string // tab in the applications Google Sheet
+  pdfSubtitle: string // second line of the application PDF
+  refPrefix: string
+  thanks: string
+  homeLink: boolean
+}
+
+export const forms: Record<FormKind, FormDef> = {
+  washateria: {
+    kind: 'washateria',
+    position: POSITION,
+    steps,
+    shiftOptions,
+    sheet: 'Applications',
+    pdfSubtitle: 'FreshWash Washateria · 14450 Old Chocolate Bayou Rd Suite A, Houston, TX 77048',
+    refPrefix: 'FW',
+    thanks: "Thank you for applying to FreshWash Washateria. We'll contact you if your experience and availability fit our needs.",
+    homeLink: true,
+  },
+  gas: {
+    kind: 'gas',
+    position: GAS_POSITION,
+    steps: gasSteps,
+    shiftOptions: gasShiftOptions,
+    sheet: 'Gas Station Applications',
+    pdfSubtitle: `Gas station · ${GAS_POSITION}`,
+    refPrefix: 'GS',
+    thanks: "Thank you for applying. We'll contact you if your experience and availability fit our needs.",
+    homeLink: false,
+  },
 }

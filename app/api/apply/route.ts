@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { MAX_JOBS, PHOTO_MAX_BYTES, toRow, validateAll, type Values } from '@/lib/application'
+import { forms, MAX_JOBS, PHOTO_MAX_BYTES, toRow, validateAll, type Values } from '@/lib/application'
 
 // Receives an application from /apply, checks it, and hands it to the owner's Google Apps Script,
 // which saves the row in a private Google Sheet, the photo in a private Drive folder, and emails the owner.
@@ -30,10 +30,10 @@ function photoType(bytes: Buffer): 'image/jpeg' | 'image/png' | null {
   return null
 }
 
-function reference() {
+function reference(prefix = 'FW') {
   const d = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }).replaceAll('-', '')
   const r = Math.random().toString(36).slice(2, 6).toUpperCase()
-  return `FW-${d}-${r}`
+  return `${prefix}-${d}-${r}`
 }
 
 export async function POST(req: Request) {
@@ -43,28 +43,30 @@ export async function POST(req: Request) {
 
   if (Number(req.headers.get('content-length') ?? 0) > 4_200_000) return json(413, { ok: false, error: 'The photo is too large. Please choose a smaller photo.' })
 
-  let body: { values?: Values; jobCount?: number; photo?: string; startedAt?: number; website?: string }
+  let body: { form?: string; values?: Values; jobCount?: number; photo?: string; startedAt?: number; website?: string }
   try {
     body = await req.json()
   } catch {
     return json(400, { ok: false, error: 'Something went wrong. Please try again.' })
   }
 
+  const form = body.form === 'gas' ? forms.gas : forms.washateria
+
   // Spam checks: hidden "website" field must stay empty, and the form must have been open a realistic time.
-  if (body.website || !body.startedAt || Date.now() - body.startedAt < MIN_FILL_MS) return json(200, { ok: true, ref: reference() })
+  if (body.website || !body.startedAt || Date.now() - body.startedAt < MIN_FILL_MS) return json(200, { ok: true, ref: reference(form.refPrefix) })
 
   const values: Values = {}
   for (const [k, v] of Object.entries(body.values ?? {})) if (typeof v === 'string' && k.length < 40) values[k] = v.slice(0, 2000)
   const jobCount = Math.min(Math.max(Number(body.jobCount) || 1, 1), MAX_JOBS)
 
-  const errors = validateAll(values, jobCount)
+  const errors = validateAll(values, jobCount, form)
   if (Object.keys(errors).length) return json(422, { ok: false, error: 'Some answers are missing. Please review the form.', errors })
 
   const photo = Buffer.from((body.photo ?? '').replace(/^data:image\/\w+;base64,/, ''), 'base64')
   const mime = photoType(photo)
   if (!mime || photo.length > PHOTO_MAX_BYTES) return json(422, { ok: false, error: 'Please upload a JPG or PNG photo of yourself.', errors: { photo: 'Required' } })
 
-  const ref = reference()
+  const ref = reference(form.refPrefix)
   const name = `${values.firstName} ${values.lastName}`.trim()
   try {
     const res = await fetch(scriptUrl, {
@@ -74,8 +76,11 @@ export async function POST(req: Request) {
         secret,
         ref,
         name,
-        row: toRow(values),
+        row: toRow(values, form),
         photo: { mime, base64: photo.toString('base64') },
+        sheet: form.sheet,
+        pdfSubtitle: form.pdfSubtitle,
+        notices: form.steps.find((s) => s.id === 'sign')?.notices ?? [],
       }),
       redirect: 'follow',
       signal: AbortSignal.timeout(30_000),
