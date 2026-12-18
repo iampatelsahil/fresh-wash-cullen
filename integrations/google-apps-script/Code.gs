@@ -5,6 +5,7 @@
  *   - saves the applicant photo in the private Drive folder "FreshWash Job Application Photos",
  *   - makes a filled-in application PDF (answers + photo) in the private Drive folder
  *     "FreshWash Job Application PDFs" and links it in the row's "Application PDF" column,
+ *   - keeps the invite-only gas station applications on their own tab, "Gas Station Applications",
  *   - sends the owner ONE summary email a day (about 7 PM), only on days with new applications
  *     (names, phone, availability and links; no birth date or background answers),
  *   - keeps every application until the owner deletes it (no automatic deletion).
@@ -17,6 +18,7 @@
 const NOTIFY_EMAIL = 'cullenswift101@gmail.com';
 const FIRST_COLUMNS = ['Submitted', 'Reference', 'Name', 'Status', 'Photo', 'Application PDF'];
 const LINK_COLUMNS = ['Photo', 'Application PDF'];
+const SHEETS = ['Applications', 'Gas Station Applications']; // one tab per job application form
 const STATUS_OPTIONS = ['New', 'Contacted', 'Interviewed', 'Hired', 'Not a fit'];
 const SUMMARY_HOUR = 19; // 7 PM in the script's time zone (File > Project settings)
 const OFFICE_COLUMNS = ['Interviewer 1', 'Interviewer 1 guide results', 'Interviewer 1 date', 'Interviewer 2', 'Interviewer 2 guide results', 'Interviewer 2 date', 'Notes'];
@@ -66,14 +68,14 @@ function doPost(e) {
     const blob = Utilities.newBlob(Utilities.base64Decode(data.photo.base64), data.photo.mime, data.ref + ' - ' + data.name + '.' + ext);
     const file = folder.createFile(blob); // private: only the owner can open it
 
-    const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
+    const sheet = applicationsSheet(data.sheet);
     const header = ensureColumns(sheet, data.row.map((pair) => pair[0]));
     const submitted = new Date();
     const record = { Submitted: submitted, Reference: data.ref, Name: data.name, Status: 'New', Photo: file.getUrl() };
     data.row.forEach((pair) => (record[pair[0]] = pair[1]));
     // A PDF problem must never lose the application: the row is saved either way.
     try {
-      record['Application PDF'] = makeApplicationPdf(data.ref, data.name, submitted, data.row, data.photo.mime, data.photo.base64).getUrl();
+      record['Application PDF'] = makeApplicationPdf(data.ref, data.name, submitted, data.row, data.photo.mime, data.photo.base64, { subtitle: data.pdfSubtitle, notices: data.notices }).getUrl();
     } catch (err) {
       record['Application PDF'] = 'PDF not made: ' + err.message;
     }
@@ -86,27 +88,32 @@ function doPost(e) {
   }
 }
 
-// Runs daily at about SUMMARY_HOUR: one email listing everyone who applied since the last summary. No email if nobody did.
+// Runs daily at about SUMMARY_HOUR: one email listing everyone who applied since the last summary, on every tab. No email if nobody did.
 function sendDailySummary() {
   const props = PropertiesService.getScriptProperties();
-  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
+  const ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
   const since = Number(props.getProperty('LAST_SUMMARY') || 0);
   const now = Date.now();
-  const values = sheet.getDataRange().getValues();
-  const h = values[0];
-  const get = (r, name) => (h.indexOf(name) === -1 ? '' : r[h.indexOf(name)]);
   const fresh = [];
-  for (let i = 1; i < values.length; i++) {
-    const t = values[i][0] instanceof Date ? values[i][0].getTime() : 0;
-    if (t > since && t <= now) fresh.push({ r: values[i], row: i + 1 });
-  }
+  SHEETS.forEach((name) => {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet) return;
+    const values = sheet.getDataRange().getValues();
+    const h = values[0];
+    const get = (r, col) => (h.indexOf(col) === -1 ? '' : r[h.indexOf(col)]);
+    const base = ss.getUrl() + '#gid=' + sheet.getSheetId() + '&range=A';
+    for (let i = 1; i < values.length; i++) {
+      const t = values[i][0] instanceof Date ? values[i][0].getTime() : 0;
+      if (t > since && t <= now) fresh.push({ r: values[i], get: get, link: base + (i + 1) });
+    }
+  });
   props.setProperty('LAST_SUMMARY', String(now));
   if (!fresh.length) return;
-  const base = sheet.getParent().getUrl() + '#gid=' + sheet.getSheetId() + '&range=A';
   const cells = (list) => list.map((c) => '<td style="padding:6px 10px;border-bottom:1px solid #eee">' + c + '</td>').join('');
-  const rows = fresh.map(({ r, row }) =>
+  const rows = fresh.map(({ r, get, link }) =>
     '<tr>' + cells([
-      '<a href="' + base + row + '">' + esc(get(r, 'Name')) + '</a>',
+      esc(get(r, 'Position')),
+      '<a href="' + link + '">' + esc(get(r, 'Name')) + '</a>',
       esc(get(r, 'Phone number')),
       esc(get(r, 'Date available for employment')),
       esc(get(r, 'Total hours available per week')),
@@ -114,13 +121,27 @@ function sendDailySummary() {
       '<a href="' + esc(get(r, 'Photo')) + '">Photo</a>',
       /^https:/.test(get(r, 'Application PDF')) ? '<a href="' + esc(get(r, 'Application PDF')) + '">Application PDF</a>' : '',
     ]) + '</tr>').join('');
-  const head = '<tr>' + ['Name', 'Phone', 'Available from', 'Hours/week', 'Vehicle', '', ''].map((x) => '<th align="left" style="padding:6px 10px">' + x + '</th>').join('') + '</tr>';
+  const head = '<tr>' + ['Job', 'Name', 'Phone', 'Available from', 'Hours/week', 'Vehicle', '', ''].map((x) => '<th align="left" style="padding:6px 10px">' + x + '</th>').join('') + '</tr>';
   MailApp.sendEmail({
     to: NOTIFY_EMAIL,
     subject: 'FreshWash: ' + fresh.length + ' new job application' + (fresh.length > 1 ? 's' : '') + ' today',
-    htmlBody: '<p>New Washateria Attendant applications from freshwashcullen.com/apply:</p><table style="border-collapse:collapse">' + head + rows + '</table>' +
-      '<p><a href="' + sheet.getParent().getUrl() + '">Open all applications</a></p><p style="color:#666">Links open only when signed in as the owner.</p>',
+    htmlBody: '<p>New job applications:</p><table style="border-collapse:collapse">' + head + rows + '</table>' +
+      '<p><a href="' + ss.getUrl() + '">Open all applications</a></p><p style="color:#666">Links open only when signed in as the owner.</p>',
   });
+}
+
+// The tab for a form (unknown names fall back to "Applications"); a missing tab is created with the standard first columns.
+function applicationsSheet(name) {
+  const ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  const tab = SHEETS.indexOf(name) !== -1 ? name : SHEETS[0];
+  let sheet = ss.getSheetByName(tab);
+  if (!sheet) {
+    sheet = ss.insertSheet(tab);
+    sheet.getRange(1, 1, 1, FIRST_COLUMNS.length).setValues([FIRST_COLUMNS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    sheet.getRange('D2:D').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUS_OPTIONS, true).build());
+  }
+  return sheet;
 }
 
 // Adds any new columns (FIRST_COLUMNS, then the form's columns, then office-use columns) and returns the header.
@@ -142,6 +163,7 @@ const PDF_SECTIONS = [
   ['Personal', 'Position'],
   ['Availability', 'What led you to contact us for employment?'],
   ['Education', 'High school name and location'],
+  ['Work history', 'Have you worked for Swift or Mr. Express?'],
   ['Work history', 'Have you ever worked before?'],
   ['Miscellaneous', 'Have you previously worked for us?'],
   ['Applicant signature', 'I have read and agree to the statements above.'],
@@ -166,13 +188,17 @@ function pdfFolder() {
 }
 
 // pairs: [[question, answer], ...] in form order. Saves a private PDF in the PDFs folder and returns the file.
-function makeApplicationPdf(ref, name, submitted, pairs, photoMime, photoBase64) {
-  const html = applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64);
+// opts.subtitle: line under the title (default: the washateria and its address); opts.notices: the statements the applicant signed.
+function makeApplicationPdf(ref, name, submitted, pairs, photoMime, photoBase64, opts) {
+  const html = applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64, opts || {});
   const pdf = Utilities.newBlob(html, 'text/html', 'application.html').getAs('application/pdf').setName(ref + ' - ' + name + ' - Application.pdf');
   return pdfFolder().createFile(pdf);
 }
 
-function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64) {
+function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64, opts) {
+  opts = opts || {};
+  const subtitle = opts.subtitle || 'FreshWash Washateria \u00b7 14450 Old Chocolate Bayou Rd Suite A, Houston, TX 77048';
+  const notices = opts.notices && opts.notices.length ? opts.notices : PDF_NOTICES;
   const tz = Session.getScriptTimeZone();
   const when = submitted instanceof Date ? Utilities.formatDate(submitted, tz, 'MMMM d, yyyy, h:mm a') : String(submitted || '');
   const val = (v) => (v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v == null ? '' : v).replace(/^'/, ''));
@@ -186,14 +212,15 @@ function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64) {
   const sections = [];
   pairs.forEach((pair) => {
     const start = PDF_SECTIONS.filter((s) => s[1] === pair[0])[0];
-    if (start || !sections.length) sections.push({ title: start ? start[0] : 'Application', pairs: [] });
+    const last = sections[sections.length - 1];
+    if (!last || (start && start[0] !== last.title)) sections.push({ title: start ? start[0] : 'Application', pairs: [] });
     sections[sections.length - 1].pairs.push(pair);
   });
 
   let body = '';
   sections.forEach((sec) => {
     body += heading(sec.title);
-    if (sec.title === 'Applicant signature') body += PDF_NOTICES.map((n) => '<p style="font-size:8.5pt;margin:0 0 4px 0">' + esc(n) + '</p>').join('');
+    if (sec.title === 'Applicant signature') body += notices.map((n) => '<p style="font-size:8.5pt;margin:0 0 4px 0">' + esc(n) + '</p>').join('');
     let rows = '';
     const jobs = {};
     const dayCells = [];
@@ -229,7 +256,7 @@ function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64) {
   const top = '<table width="100%" cellspacing="0" cellpadding="0"><tr>' +
     '<td style="vertical-align:top">' +
     '<p style="margin:0;font-size:18pt;color:' + blue + '"><b>Employment Application</b></p>' +
-    '<p style="margin:2px 0 10px 0;font-size:11pt">FreshWash Washateria &middot; 14450 Old Chocolate Bayou Rd Suite A, Houston, TX 77048</p>' +
+    '<p style="margin:2px 0 10px 0;font-size:11pt">' + esc(subtitle) + '</p>' +
     '<p style="margin:0;font-size:13pt"><b>' + esc(name) + '</b></p>' +
     '<p style="margin:2px 0 0 0;font-size:9.5pt">Reference: <b>' + esc(ref) + '</b><br>Submitted online: ' + esc(when) + '<br>freshwashcullen.com/apply</p>' +
     '</td><td width="140" align="right" style="vertical-align:top">' + photo + '</td></tr></table>';
@@ -242,13 +269,15 @@ function applicationHtml(ref, name, submitted, pairs, photoMime, photoBase64) {
 
 // Run once from the editor to make PDFs for applications saved before this feature (rows with an empty "Application PDF").
 function makeMissingPdfs() {
-  const props = PropertiesService.getScriptProperties();
-  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName('Applications');
+  const ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  let made = 0;
+  SHEETS.forEach((tab) => {
+  const sheet = ss.getSheetByName(tab);
+  if (!sheet) return;
   const header = ensureColumns(sheet, []);
   const values = sheet.getDataRange().getValues();
   const col = (n) => header.indexOf(n);
   const skip = FIRST_COLUMNS.concat(OFFICE_COLUMNS);
-  let made = 0;
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     if (!r[col('Reference')] || /^https:/.test(String(r[col('Application PDF')]))) continue;
@@ -262,10 +291,14 @@ function makeMissingPdfs() {
         b64 = Utilities.base64Encode(b.getBytes());
       } catch (err) {}
     }
-    const file = makeApplicationPdf(String(r[col('Reference')]), String(r[col('Name')]), r[col('Submitted')], pairs, mime, b64);
+    const opts = tab === 'Gas Station Applications'
+      ? { subtitle: 'Gas station \u00b7 ' + String(r[col('Position')] || ''), notices: ['We promote a drug-free work environment.'].concat(PDF_NOTICES.slice(1)) }
+      : {};
+    const file = makeApplicationPdf(String(r[col('Reference')]), String(r[col('Name')]), r[col('Submitted')], pairs, mime, b64, opts);
     sheet.getRange(i + 1, col('Application PDF') + 1).setValue(file.getUrl());
     made++;
   }
+  });
   Logger.log('PDFs made: ' + made);
 }
 
